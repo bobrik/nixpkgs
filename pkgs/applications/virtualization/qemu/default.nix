@@ -93,7 +93,12 @@ stdenv.mkDerivation rec {
       sha256 = "09xz06g57wxbacic617pq9c0qb7nly42gif0raplldn5lw964xl2";
       revert = true;
     })
-  ] ++ lib.optional nixosTestRunner ./force-uid0-on-9p.patch;
+  ] ++ lib.optional nixosTestRunner ./force-uid0-on-9p.patch
+  # Linux 5.17 does not boot in qemu without this, remove when upstreamed
+  ++ lib.optional stdenv.isDarwin (fetchpatch {
+    url = "https://github.com/patchew-project/qemu/commit/a01ce106e2fb5263c08bfee64efcac10ef9924c0.patch";
+    sha256 = "sha256-D9E8MoNXGdw4sjMBCdKK9AR1cbAq4qyDXkO5UPiOw1M=";
+  });
 
   postPatch = ''
     # Otherwise tries to ensure /var/run exists.
