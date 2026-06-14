@@ -269,6 +269,11 @@ stdenv.mkDerivation (finalAttrs: {
     # supported in the Nix store. So we patch out the calls.
     ./skip-macos-icon.patch
 
+    # https://github.com/NixOS/nixpkgs/issues/528299
+    # https://gitlab.com/qemu-project/qemu/-/work_items/3533
+    # https://patchew.org/QEMU/20260607182221.4357-1-wrigjl@proton.me/
+    ./0001-target-arm-hvf-manually-sync-ID_AA64ISAR0_EL1-on-vCP.patch
+
     # Workaround for upstream issue with nested virtualisation: https://gitlab.com/qemu-project/qemu/-/issues/1008
     (fetchpatch {
       url = "https://gitlab.com/qemu-project/qemu/-/commit/3e4546d5bd38a1e98d4bd2de48631abf0398a3a2.diff";

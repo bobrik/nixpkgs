@@ -1,0 +1,71 @@
+From 670b5b83e440637f51c66995eb91cc5fec553643 Mon Sep 17 00:00:00 2001
+From: Jason Wright <wrigjl@proton.me>
+Date: Sun, 7 Jun 2026 18:22:26 +0000
+Subject: [PATCH] target/arm/hvf: manually sync ID_AA64ISAR0_EL1 on vCPU init
+
+Commit 887eaa8a29 ("target/arm: implement FEAT_RNG_TRAP for RNDR/RNDRRS")
+gave ID_AA64ISAR0_EL1 a readfn so the RNDR field can reflect SCR_EL3.TRNDR
+at read time, and marked the cpreg ARM_CP_NO_RAW in the system-emulation
+path.  HVF then trips its hvf_arch_init_vcpu() assertion that no ID
+register in hvf_sreg_list[] is NO_RAW, aborting on boot on Apple Silicon:
+
+  Assertion failed: (!(ri->type & ARM_CP_NO_RAW)),
+  function hvf_arch_init_vcpu, file hvf.c, line 1442.
+
+Reproduce with:
+
+  qemu-system-aarch64 -M virt,accel=hvf -cpu host \
+                      -nographic -display none -bios /dev/null
+
+Mirror the existing treatment of ID_AA64PFR0_EL1: move
+HV_SYS_REG_ID_AA64ISAR0_EL1 into the SYNC_NO_RAW_REGS block in
+sysreg.c.inc so the assert loop skips it, and push QEMU's view of the
+register to the vCPU at init time.  HVF does not expose EL3, so
+SCR_EL3.TRNDR is never set and the readfn is functionally static there.
+
+Reported-by: Zenghui Yu <zenghui.yu@linux.dev>
+Fixes: 887eaa8a29 ("target/arm: implement FEAT_RNG_TRAP for RNDR/RNDRRS")
+Signed-off-by: Jason Wright <wrigjl@proton.me>
+Message-Id: <20260607182221.4357-1-wrigjl@proton.me>
+---
+ target/arm/hvf/hvf.c        | 4 ++++
+ target/arm/hvf/sysreg.c.inc | 2 +-
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/target/arm/hvf/hvf.c b/target/arm/hvf/hvf.c
+index d88cbe7c82..afa1120c8a 100644
+--- a/target/arm/hvf/hvf.c
++++ b/target/arm/hvf/hvf.c
+@@ -1485,6 +1485,10 @@ int hvf_arch_init_vcpu(CPUState *cpu)
+     ret = hv_vcpu_set_sys_reg(cpu->accel->fd, HV_SYS_REG_ID_AA64PFR0_EL1, pfr);
+     assert_hvf_ok(ret);
+ 
++    ret = hv_vcpu_set_sys_reg(cpu->accel->fd, HV_SYS_REG_ID_AA64ISAR0_EL1,
++                              GET_IDREG(&arm_cpu->isar, ID_AA64ISAR0));
++    assert_hvf_ok(ret);
++
+     /* We're limited to underlying hardware caps, override internal versions */
+     ret = hv_vcpu_get_sys_reg(cpu->accel->fd, HV_SYS_REG_ID_AA64MMFR0_EL1,
+                               &arm_cpu->isar.idregs[ID_AA64MMFR0_EL1_IDX]);
+diff --git a/target/arm/hvf/sysreg.c.inc b/target/arm/hvf/sysreg.c.inc
+index c11dbf274e..acd5a41364 100644
+--- a/target/arm/hvf/sysreg.c.inc
++++ b/target/arm/hvf/sysreg.c.inc
+@@ -89,13 +89,13 @@ DEF_SYSREG(HV_SYS_REG_MDCCINT_EL1, 2, 0, 0, 2, 0)
+ DEF_SYSREG(HV_SYS_REG_MIDR_EL1, 3, 0, 0, 0, 0)
+ DEF_SYSREG(HV_SYS_REG_MPIDR_EL1, 3, 0, 0, 0, 5)
+ DEF_SYSREG(HV_SYS_REG_ID_AA64PFR0_EL1, 3, 0, 0, 4, 0)
++DEF_SYSREG(HV_SYS_REG_ID_AA64ISAR0_EL1, 3, 0, 0, 6, 0)
+ #endif
+ 
+ DEF_SYSREG(HV_SYS_REG_ID_AA64PFR1_EL1, 3, 0, 0, 4, 1)
+ /* Add ID_AA64PFR2_EL1 here when HVF supports it */
+ DEF_SYSREG(HV_SYS_REG_ID_AA64DFR0_EL1, 3, 0, 0, 5, 0)
+ DEF_SYSREG(HV_SYS_REG_ID_AA64DFR1_EL1, 3, 0, 0, 5, 1)
+-DEF_SYSREG(HV_SYS_REG_ID_AA64ISAR0_EL1, 3, 0, 0, 6, 0)
+ DEF_SYSREG(HV_SYS_REG_ID_AA64ISAR1_EL1, 3, 0, 0, 6, 1)
+ 
+ #ifdef SYNC_NO_MMFR0
+-- 
+2.54.0
+
